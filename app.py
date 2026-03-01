@@ -1,18 +1,13 @@
 import streamlit as st
 import sqlite3
 from datetime import datetime
-import os
 
-# ---------------- DATABASE PATH FIX ---------------- #
+# ---------------- DATABASE ---------------- #
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-db_path = os.path.join(BASE_DIR, "service_desk.db")
-
-conn = sqlite3.connect(db_path, check_same_thread=False)
+conn = sqlite3.connect("service_desk.db", check_same_thread=False)
 cursor = conn.cursor()
 
-# ---------------- CREATE TABLES ---------------- #
-
+# Create users table
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -23,68 +18,31 @@ CREATE TABLE IF NOT EXISTS users (
 )
 """)
 
+# Create tickets table
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS tickets (
-    ticket_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER,
     issue_type TEXT,
     description TEXT,
     priority TEXT,
     status TEXT,
-    created_date TEXT
+    created_at TEXT
 )
 """)
 
 conn.commit()
 
-# ---------------- CUSTOM CSS ---------------- #
-
-st.markdown("""
-<style>
-.stApp {
-    background-color: #f4f9ff;
-}
-
-h1 {
-    color: #0d47a1;
-    text-align: center;
-}
-
-h2, h3 {
-    color: #1b5e20;
-}
-
-div.stButton > button {
-    background-color: #1565c0;
-    color: white;
-    border-radius: 8px;
-    height: 3em;
-    width: 100%;
-    font-size: 16px;
-}
-
-div.stButton > button:hover {
-    background-color: #0d47a1;
-    color: white;
-}
-
-.ticket-box {
-    background-color: white;
-    padding: 15px;
-    border-radius: 12px;
-    box-shadow: 2px 2px 10px rgba(0,0,0,0.1);
-    margin-bottom: 15px;
-}
-</style>
-""", unsafe_allow_html=True)
-
 # ---------------- SESSION ---------------- #
 
 if "logged_in" not in st.session_state:
     st.session_state.logged_in = False
-
-if "user" not in st.session_state:
-    st.session_state.user = None
+if "user_role" not in st.session_state:
+    st.session_state.user_role = ""
+if "user_id" not in st.session_state:
+    st.session_state.user_id = None
+if "user_name" not in st.session_state:
+    st.session_state.user_name = ""
 
 # ---------------- FUNCTIONS ---------------- #
 
@@ -92,42 +50,24 @@ def login_user(email, password):
     cursor.execute("SELECT * FROM users WHERE email=? AND password=?", (email, password))
     return cursor.fetchone()
 
-def logout():
-    st.session_state.logged_in = False
-    st.session_state.user = None
+def register_user(name, email, password, role):
+    try:
+        cursor.execute("INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)",
+                       (name, email, password, role))
+        conn.commit()
+        return True
+    except:
+        return False
 
-# ---------------- MAIN TITLE ---------------- #
-
-st.title("💻 IT Service Desk Management System")
-
-# ======================================================
-# ================= NOT LOGGED IN ======================
-# ======================================================
+# ---------------- LOGIN / REGISTER PAGE ---------------- #
 
 if not st.session_state.logged_in:
 
-    menu = st.sidebar.selectbox("Menu", ["Login", "Register"])
+    st.title("IT Service Desk Management System")
 
-    if menu == "Register":
-        st.subheader("Create Account")
+    menu = st.radio("Select Option", ["Login", "Register"])
 
-        name = st.text_input("Full Name")
-        email = st.text_input("Email")
-        password = st.text_input("Password", type="password")
-        role = st.selectbox("Select Role", ["User", "Admin", "Technician"])
-
-        if st.button("Register"):
-            try:
-                cursor.execute(
-                    "INSERT INTO users (name,email,password,role) VALUES (?,?,?,?)",
-                    (name, email, password, role)
-                )
-                conn.commit()
-                st.success("Account Created Successfully! Now Login.")
-            except:
-                st.error("Email already exists!")
-
-    elif menu == "Login":
+    if menu == "Login":
         st.subheader("Login")
 
         email = st.text_input("Email")
@@ -138,162 +78,142 @@ if not st.session_state.logged_in:
 
             if user:
                 st.session_state.logged_in = True
-                st.session_state.user = user
-                st.success("Login Successful!")
+                st.session_state.user_role = user[4]
+                st.session_state.user_id = user[0]
+                st.session_state.user_name = user[1]
+                st.success("Login Successful")
                 st.rerun()
             else:
-                st.error("Invalid Email or Password")
+                st.error("Invalid Credentials")
 
-# ======================================================
-# ================= LOGGED IN ==========================
-# ======================================================
+    elif menu == "Register":
+        st.subheader("Register")
+
+        name = st.text_input("Full Name")
+        email = st.text_input("Email")
+        password = st.text_input("Password", type="password")
+        role = st.selectbox("Select Role", ["User", "Technician", "Admin"])
+
+        if st.button("Register"):
+            success = register_user(name, email, password, role)
+
+            if success:
+                st.success("Registration Successful. Please Login.")
+            else:
+                st.error("Email already exists.")
+
+# ---------------- DASHBOARD ---------------- #
 
 else:
-    user = st.session_state.user
-    role = user[4]
 
-    st.success(f"Welcome {user[1]} ({role})")
+    st.title("Dashboard")
+    st.write("Welcome,", st.session_state.user_name)
+    st.write("Role:", st.session_state.user_role)
 
+    # Logout Button
     if st.button("Logout"):
-        logout()
+        st.session_state.logged_in = False
+        st.session_state.user_role = ""
+        st.session_state.user_id = None
+        st.session_state.user_name = ""
         st.rerun()
 
-    st.markdown("---")
+    # ---------------- USER PANEL ---------------- #
 
-    status_color = {
-        "Open": "red",
-        "In Progress": "orange",
-        "Resolved": "green",
-        "Closed": "blue"
-    }
+    if st.session_state.user_role == "User":
 
-    # ================= USER DASHBOARD ================= #
+        st.subheader("Raise Ticket")
 
-    if role == "User":
-
-        st.header("🎫 Raise New Ticket")
-
-        issue = st.selectbox("Issue Type", ["Network", "Software", "Hardware"])
-        description = st.text_area("Describe the Problem")
+        issue_type = st.selectbox("Issue Type", ["Network", "Hardware", "Software", "Other"])
+        description = st.text_area("Description")
         priority = st.selectbox("Priority", ["Low", "Medium", "High"])
 
         if st.button("Submit Ticket"):
-            if description.strip() == "":
-                st.warning("Please enter description!")
-            else:
-                created_date = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            cursor.execute("""
+                INSERT INTO tickets (user_id, issue_type, description, priority, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (
+                st.session_state.user_id,
+                issue_type,
+                description,
+                priority,
+                "Open",
+                datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            ))
+            conn.commit()
+            st.success("Ticket Raised Successfully")
 
-                cursor.execute("""
-                    INSERT INTO tickets 
-                    (user_id, issue_type, description, priority, status, created_date)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                """, (user[0], issue, description, priority, "Open", created_date))
+        st.subheader("Your Tickets")
 
+        cursor.execute("SELECT * FROM tickets WHERE user_id=?", (st.session_state.user_id,))
+        tickets = cursor.fetchall()
+
+        for t in tickets:
+            st.write("Ticket ID:", t[0])
+            st.write("Issue:", t[2])
+            st.write("Description:", t[3])
+            st.write("Priority:", t[4])
+            st.write("Status:", t[5])
+            st.write("Created At:", t[6])
+            st.write("---------------------------")
+
+    # ---------------- TECHNICIAN PANEL ---------------- #
+
+    elif st.session_state.user_role == "Technician":
+
+        st.subheader("All Tickets")
+
+        cursor.execute("SELECT * FROM tickets")
+        tickets = cursor.fetchall()
+
+        for t in tickets:
+            st.write("Ticket ID:", t[0])
+            st.write("Issue:", t[2])
+            st.write("Description:", t[3])
+            st.write("Priority:", t[4])
+            st.write("Current Status:", t[5])
+
+            new_status = st.selectbox(
+                f"Update Status for Ticket {t[0]}",
+                ["Open", "In Progress", "Resolved", "Closed"],
+                key=f"status_{t[0]}"
+            )
+
+            if st.button(f"Update {t[0]}"):
+                cursor.execute("UPDATE tickets SET status=? WHERE id=?", (new_status, t[0]))
                 conn.commit()
-                st.success("Ticket Submitted Successfully!")
+                st.success("Status Updated")
                 st.rerun()
 
-        st.markdown("---")
-        st.header("📄 Your Tickets")
+            st.write("---------------------------")
 
-        cursor.execute("SELECT * FROM tickets WHERE user_id=?", (user[0],))
-        tickets = cursor.fetchall()
+    # ---------------- ADMIN PANEL ---------------- #
 
-        if tickets:
-            for t in tickets:
-                st.markdown(f"""
-                <div class="ticket-box">
-                <b>🆔 Ticket ID:</b> {t[0]} <br>
-                <b>📌 Issue:</b> {t[2]} <br>
-                <b>📝 Description:</b> {t[3]} <br>
-                <b>⚡ Priority:</b> {t[4]} <br>
-                <b>📅 Created:</b> {t[6]} <br>
-                <b>Status:</b> 
-                <span style='color:{status_color.get(t[5], "black")}; font-weight:bold'>
-                {t[5]}
-                </span>
-                </div>
-                """, unsafe_allow_html=True)
-        else:
-            st.info("No tickets found.")
+    elif st.session_state.user_role == "Admin":
 
-    # ================= ADMIN DASHBOARD ================= #
+        st.subheader("All Users")
 
-    elif role == "Admin":
+        cursor.execute("SELECT id, name, email, role FROM users")
+        users = cursor.fetchall()
 
-        st.header("📊 Admin Dashboard")
+        for u in users:
+            st.write("User ID:", u[0])
+            st.write("Name:", u[1])
+            st.write("Email:", u[2])
+            st.write("Role:", u[3])
+            st.write("---------------------------")
+
+        st.subheader("All Tickets")
 
         cursor.execute("SELECT * FROM tickets")
         tickets = cursor.fetchall()
 
-        if tickets:
-            for t in tickets:
-                st.markdown(f"""
-                <div class="ticket-box">
-                <b>🆔 Ticket ID:</b> {t[0]} <br>
-                <b>👤 User ID:</b> {t[1]} <br>
-                <b>📌 Issue:</b> {t[2]} <br>
-                <b>⚡ Priority:</b> {t[4]} <br>
-                <b>Status:</b> 
-                <span style='color:{status_color.get(t[5], "black")}; font-weight:bold'>
-                {t[5]}
-                </span>
-                </div>
-                """, unsafe_allow_html=True)
-
-                new_status = st.selectbox(
-                    f"Change Status for Ticket {t[0]}",
-                    ["Open", "In Progress", "Resolved", "Closed"],
-                    key=f"admin_{t[0]}"
-                )
-
-                if st.button(f"Update Ticket {t[0]}", key=f"admin_btn_{t[0]}"):
-                    cursor.execute(
-                        "UPDATE tickets SET status=? WHERE ticket_id=?",
-                        (new_status, t[0])
-                    )
-                    conn.commit()
-                    st.success("Ticket Updated!")
-                    st.rerun()
-        else:
-            st.info("No tickets available.")
-
-    # ================= TECHNICIAN DASHBOARD ================= #
-
-    elif role == "Technician":
-
-        st.header("🛠 Technician Dashboard")
-
-        cursor.execute("SELECT * FROM tickets")
-        tickets = cursor.fetchall()
-
-        if tickets:
-            for t in tickets:
-                st.markdown(f"""
-                <div class="ticket-box">
-                <b>🆔 Ticket ID:</b> {t[0]} <br>
-                <b>📌 Issue:</b> {t[2]} <br>
-                <b>⚡ Priority:</b> {t[4]} <br>
-                <b>Status:</b> 
-                <span style='color:{status_color.get(t[5], "black")}; font-weight:bold'>
-                {t[5]}
-                </span>
-                </div>
-                """, unsafe_allow_html=True)
-
-                new_status = st.selectbox(
-                    f"Update Status for Ticket {t[0]}",
-                    ["In Progress", "Resolved", "Closed"],
-                    key=f"tech_{t[0]}"
-                )
-
-                if st.button(f"Update Status {t[0]}", key=f"tech_btn_{t[0]}"):
-                    cursor.execute(
-                        "UPDATE tickets SET status=? WHERE ticket_id=?",
-                        (new_status, t[0])
-                    )
-                    conn.commit()
-                    st.success("Status Updated!")
-                    st.rerun()
-        else:
-            st.info("No tickets available.")
+        for t in tickets:
+            st.write("Ticket ID:", t[0])
+            st.write("User ID:", t[1])
+            st.write("Issue:", t[2])
+            st.write("Description:", t[3])
+            st.write("Priority:", t[4])
+            st.write("Status:", t[5])
+            st.write("Created At:", t[6])
+            st.write("---------------------------")
